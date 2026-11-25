@@ -11,6 +11,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "negotiate": "vite-node src/negotiation/cli.ts --",
+    "claimcheck": "vite-node src/negotiation/claimcheck-cli.ts --",
+    "report": "vite-node src/negotiation/report-cli.ts --",
+    "setup": "vite-node src/agents/setup/cli.ts --",
+    "investigate": "vite-node src/agents/investigate/cli.ts --",
     "verify:data": "vitest run tests/zz_dump_data.test.ts && node research/verify.mjs"
   },
   "dependencies": {

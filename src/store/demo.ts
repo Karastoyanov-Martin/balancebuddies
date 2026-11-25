@@ -1,6 +1,8 @@
-import { qualAgent, quantAgent, setupAssistant, synthAgent } from '../agents/analysis';
+import { runRuleBased } from '../ui/task2/assistant';
 import { buildBrief } from '../agents/brief';
-import { parseCsv } from '../agents/preprocess';
+import { investigateNow } from '../agents/investigate/run';
+import { baselineData } from '../data';
+import { toView } from '../ui/task1/investigate';
 import { SAMPLE_FEEDBACK } from '../mock/feedback';
 import { COMP_BY_RANK_CSV, UNIT_STATS_CSV } from '../mock/stats';
 import { uid, useProject } from './project';
@@ -14,12 +16,18 @@ export function loadDemoTask1(): void {
     { id: uid(), name: 'comp_by_rank_18.5.csv', kind: 'sample' as const, type: 'stats' as const, size: COMP_BY_RANK_CSV.length, addedAt: now, text: COMP_BY_RANK_CSV, note: 'Simulated internal telemetry export' },
     { id: uid(), name: 'web-crawl (demo).json', kind: 'crawl' as const, type: 'feedback' as const, size: 0, addedAt: now, posts: SAMPLE_FEEDBACK, note: 'Simulated crawl — posts are written for the prototype, not real quotes' },
   ];
-  const issues = synthAgent(quantAgent([parseCsv(UNIT_STATS_CSV, 'unit_stats_18.5.csv'), parseCsv(COMP_BY_RANK_CSV, 'comp_by_rank_18.5.csv')]), qualAgent(SAMPLE_FEEDBACK));
+  // the rule-based Task 1 agents (instant); the analysis step can run the live ones again
+  const run = investigateNow({ tables: sources.filter((x) => x.text).map((x) => ({ name: x.name, text: x.text!, note: x.note })), posts: SAMPLE_FEEDBACK }, baselineData());
+  const analysisRun = st.analysisRun + 1;
+  const investigation = toView(run, { run: analysisRun, origin: 'rule-based', agents: 'Rule-based Task 1 agents', file: null, why: 'Demo shortcut: rule-based agents (run the live ones from the analysis step).' });
+  const issues = run.synth.issues;
   const issue = issues[0];
+  // the demo's communities come from the rule-based Persona Creator; Task 2 can ask the live one again
   st.set({
-    sources, issues, reportVersion: 1, notes: [], dismissed: [], t1Stage: 'review', selectedIssueId: issue.id,
-    communities: setupAssistant(issue, SAMPLE_FEEDBACK), brief: null, briefApproved: false, t2Stage: 'perspectives',
+    sources, issues, investigation, analysisRun, reportVersion: 1, notes: [], dismissed: [], t1Stage: 'review', selectedIssueId: issue.id,
+    communities: [], setupRun: null, brief: null, briefApproved: false, t2Stage: 'perspectives',
   });
+  runRuleBased('Demo shortcut: rule-based suggestions (ask the live assistant from Task 2).');
   st.remember('T1', `Demo: issue selected — ${issue.title}`, 'Loaded sample statistics + simulated crawl');
 }
 

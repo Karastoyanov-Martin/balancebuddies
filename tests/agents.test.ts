@@ -103,7 +103,7 @@ describe('Synthesizing Agent (simulated)', () => {
   });
 });
 
-describe('Setup Assistant + negotiation brief', () => {
+describe('Persona Creator + negotiation brief', () => {
   const q = quantAgent([parseCsv(COMP_BY_RANK_CSV, 'comp.csv')]);
   const issue = synthAgent(q, qualAgent(SAMPLE_FEEDBACK))[0];
   const comms = setupAssistant(issue, SAMPLE_FEEDBACK);

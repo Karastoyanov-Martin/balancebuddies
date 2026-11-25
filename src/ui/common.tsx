@@ -25,6 +25,14 @@ export const Icon = {
   info: () => <svg width="14" height="14" viewBox="0 0 24 24" {...P}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>,
   users: () => <svg width="16" height="16" viewBox="0 0 24 24" {...P}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6" /></svg>,
   copy: () => <svg width="14" height="14" viewBox="0 0 24 24" {...P}><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>,
+  pencil: () => <svg width="13" height="13" viewBox="0 0 24 24" {...P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" /></svg>,
+  chat: () => <svg width="15" height="15" viewBox="0 0 24 24" {...P}><path d="M4 5h16v11H9l-5 4z" /></svg>,
+  bars: () => <svg width="15" height="15" viewBox="0 0 24 24" {...P}><path d="M5 20V11M12 20V5M19 20v-6M3 20h18" /></svg>,
+  filter: () => <svg width="15" height="15" viewBox="0 0 24 24" {...P}><path d="M3 5h18l-7 8v6l-4 1v-7z" /></svg>,
+  flag: () => <svg width="15" height="15" viewBox="0 0 24 24" {...P}><path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /></svg>,
+  lock: () => <svg width="12" height="12" viewBox="0 0 24 24" {...P}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>,
+  key: () => <svg width="16" height="16" viewBox="0 0 24 24" {...P}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></svg>,
+  eye: () => <svg width="14" height="14" viewBox="0 0 24 24" {...P}><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>,
 };
 
 // ───────────────────────── robot avatar (storyboard style) ─────────────────────────

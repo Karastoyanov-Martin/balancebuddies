@@ -1,9 +1,14 @@
 import type { GameData } from '../sim/types';
 import { parseLimits, type Limits } from '../sim/patch';
 import type { Community, IssueCandidate } from './analysis';
+import { stopRulesInWords, TURN_ORDER_IN_WORDS } from '../negotiation/rules';
+import type { StopRuleId } from '../negotiation/types';
 
+/** The negotiation settings kept with the project. Only maxRounds is used (set in Task 3); the rest is from the DPM3 brief draft and kept so saved projects still load. */
 export interface NegotiationFormat {
   maxRounds: number;
+  /** stopping rules switched off in Task 3 (engine ids, e.g. 'stable'); unset = all on */
+  stopRulesOff?: StopRuleId[];
   turnOrder: 'round-robin' | 'weighted' | 'moderator-picks';
   independentFirst: boolean;
   stopRules: string[];
@@ -45,7 +50,8 @@ export interface NegotiationBrief {
   designer: { priorities: { rank: number; text: string }[]; hardLimits: { text: string[]; interpreted: Limits } };
   moderator: { id: string; role: string; checks: string[] };
   agents: BriefAgent[];
-  negotiation: NegotiationFormat & { output: string[] };
+  /** how the negotiation runs, as the engine does it (src/negotiation/rules.ts) */
+  negotiation: { maxRounds: number; order: string; stopRules: string[]; output: string[] };
 }
 
 export function buildBrief(args: {
@@ -96,7 +102,9 @@ export function buildBrief(args: {
     },
     agents,
     negotiation: {
-      ...args.format,
+      maxRounds: args.format.maxRounds,
+      order: TURN_ORDER_IN_WORDS,
+      stopRules: stopRulesInWords(args.format.maxRounds, args.format.stopRulesOff),
       output: ['Original proposal', 'Independent assessments', 'Objections and revisions with rationale', 'Remaining disagreements', 'Candidate changes for testing'],
     },
   };

@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { qualAgent, quantAgent, RANK_BANDS, setupAssistant, synthAgent, type IssueCandidate, type QualReport, type QuantReport } from '../../agents/analysis';
+import { qualAgent, quantAgent, synthAgent, type IssueCandidate } from '../../agents/analysis';
 import { diffIsEmpty, diffReports, reviseReport, type NoteIntent, type RemovedIssue, type ReportDiff } from '../../agents/revision';
 import { feedbackFromFile, parseCsv, preprocessFeedback } from '../../agents/preprocess';
 import { SAMPLE_FEEDBACK, type FeedbackPost } from '../../mock/feedback';
 import { COMP_BY_RANK_CSV, UNIT_STATS_CSV } from '../../mock/stats';
 import { uid, useProject, type Source } from '../../store/project';
 import { AGENT_COLORS, AgentConsole, Icon, Robot, SimulatedTag, type ConsoleLine } from '../common';
+import { Analysis } from './Analysis';
+import { requestInvestigation } from './investigate';
+import { QuantDataCard, ThemesCard } from './ReportSide';
 
 const CRAWL_SOURCES = ['reddit/r/CompetitiveTFT', 'reddit/r/TeamfightTactics', 'official forum', 'patch-notes comments'] as const;
 
@@ -28,7 +31,7 @@ export default function Task1() {
         <Robot size={46} color={AGENT_COLORS.synth} />
         <div className="grow">
           <h1>Core Task 1 · Investigate and frame the balance issue</h1>
-          <p>Collect evidence, let the Quantitative and Qualitative Agents analyse it in parallel, then review the Synthesizing Agent’s issue candidates. You can ask for revisions as many times as you like before selecting an issue.</p>
+          <p>Collect evidence, let the Quantitative and Qualitative Agents analyse it in parallel, then review the Synthesizing Agent’s issue candidates, with the statistics and the thematic analysis beside them, and select the issue to investigate.</p>
         </div>
       </div>
       <div className="substeps">
@@ -45,7 +48,7 @@ export default function Task1() {
         ))}
       </div>
       {stage === 'collect' && <Collect />}
-      {stage === 'analyze' && <Analyze />}
+      {stage === 'analyze' && <Analysis />}
       {stage === 'review' && <Review />}
     </div>
   );
@@ -159,7 +162,7 @@ function Collect() {
         )}
         <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
           {stats === 0 || fb === 0 ? <span className="small muted">Tip: both statistics and feedback give the agents something to compare.</span> : null}
-          <button className="btn primary" disabled={!s.sources.length} onClick={() => s.set({ t1Stage: 'analyze', analysisRun: s.analysisRun + 1 })}>
+          <button className="btn primary" disabled={!s.sources.length} onClick={() => requestInvestigation()}>
             <Icon.brain /> Send to agents
           </button>
         </div>
@@ -227,129 +230,6 @@ function CrawlCard() {
   );
 }
 
-// ───────────────────────── 2. Analyze ─────────────────────────
-function quantLines(q: QuantReport): ConsoleLine[] {
-  return [
-    { text: '[conventional] parsing tables …', kind: 'dim' },
-    ...q.tablesUsed.map((t) => ({ text: `  ✓ ${t}` })),
-    ...q.tablesSkipped.map((t) => ({ text: `  ! skipped ${t} (unrecognised columns)`, kind: 'warn' as const })),
-    { text: '[conventional] placement by rank band, pick-rate outliers, cost-tier means', kind: 'dim' },
-    { text: '[agent] interpreting statistical patterns …', kind: 'dim' },
-    ...q.findings.map((f) => ({ text: `  • ${f.title}` })),
-    { text: `✓ ${q.findings.length} findings`, kind: 'ok' },
-  ];
-}
-function qualLines(l: QualReport): ConsoleLine[] {
-  return [
-    { text: `[conventional] ${l.pre.total} posts → filter ${l.pre.filtered.length}, dedupe ${l.pre.duplicates.length}, keep ${l.pre.kept.length}`, kind: 'dim' },
-    { text: '[conventional] clustering by theme keywords …', kind: 'dim' },
-    { text: '[agent] reading clusters for concerns, context and disagreements …', kind: 'dim' },
-    ...l.clusters.slice(0, 6).map((c) => ({ text: `  • ${c.label}: ${c.posts.length} posts (${c.tone})` })),
-    ...l.conflicts.map((c) => ({ text: `  ⚡ ${c}`, kind: 'warn' as const })),
-    { text: `✓ ${l.clusters.length} themes`, kind: 'ok' },
-  ];
-}
-
-function Analyze() {
-  const s = useProject();
-  const { tables, posts } = useEvidence();
-  const quant = useMemo(() => quantAgent(tables), [tables]);
-  const qual = useMemo(() => qualAgent(posts), [posts]);
-  const [doneQ, setDoneQ] = useState(false);
-  const [doneL, setDoneL] = useState(false);
-  const [synthDone, setSynthDone] = useState(false);
-  const issues = useMemo(() => synthAgent(quant, qual, s.notes), [quant, qual, s.notes]);
-
-  const finishSynth = useCallback(() => {
-    setSynthDone(true);
-    const st = useProject.getState();
-    st.set({ issues, reportVersion: Math.max(1, st.reportVersion), dismissed: [] });
-    st.remember('T1', `Balance report v${Math.max(1, st.reportVersion)} generated`, issues.map((i) => `• ${i.title}`).join('\n'));
-  }, [issues]);
-
-  return (
-    <div className="stack">
-      <div className="grid2">
-        <div className="card">
-          <div className="agent card-head">
-            <Robot color={AGENT_COLORS.quant} />
-            <div className="grow">
-              <div className="name">Quantitative Agent</div>
-              <div className="small muted">Interprets gameplay statistics ({tables.length} tables)</div>
-            </div>
-            <SimulatedTag>Simulated agent · real stats</SimulatedTag>
-          </div>
-          <AgentConsole lines={quantLines(quant)} runKey={`q${s.analysisRun}`} onDone={() => setDoneQ(true)} />
-          {doneQ && (
-            <div style={{ marginTop: 10 }}>
-              {quant.findings.length === 0 && <p className="muted small">No statistics to analyse.</p>}
-              {quant.findings.map((f) => (
-                <div className="finding" key={f.id}>
-                  <div className="row"><span className={`chip ${f.severity === 'high' ? 'bad' : f.severity === 'medium' ? 'warn' : ''}`}>{f.severity}</span><span className="ttl grow">{f.title}</span></div>
-                  <p className="small" style={{ marginTop: 4, color: 'var(--ink-2)' }}>{f.detail}</p>
-                  <div className="kv">{f.numbers.map((n) => <span key={n.label}>{n.label}: <b>{n.value}</b></span>)}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="card">
-          <div className="agent card-head">
-            <Robot color={AGENT_COLORS.qual} />
-            <div className="grow">
-              <div className="name">Qualitative Agent</div>
-              <div className="small muted">Interprets player feedback ({posts.length} posts)</div>
-            </div>
-            <SimulatedTag />
-          </div>
-          <AgentConsole lines={qualLines(qual)} runKey={`l${s.analysisRun}`} speed={300} onDone={() => setDoneL(true)} />
-          {doneL && (
-            <div style={{ marginTop: 10 }}>
-              {qual.clusters.slice(0, 5).map((c) => (
-                <div className="finding" key={c.themeId}>
-                  <div className="row">
-                    <span className={`chip ${c.tone === 'negative' ? 'bad' : c.tone === 'positive' ? 'good' : 'warn'}`}>{c.tone}</span>
-                    <span className="ttl grow">{c.label}</span>
-                    <span className="small muted">{c.posts.length} posts · {Math.round(c.weight * 100)}%</span>
-                  </div>
-                  <div className="quote" style={{ marginTop: 6 }}>“{c.posts[0].text}” <span className="tiny muted">— {c.posts[0].author}, {c.posts[0].rank}</span></div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {doneQ && doneL && (
-        <div className="card">
-          <div className="agent card-head">
-            <Robot color={AGENT_COLORS.synth} />
-            <div className="grow">
-              <div className="name">Synthesizing Agent</div>
-              <div className="small muted">Compares both analyses, highlights agreements and conflicts, proposes issue candidates</div>
-            </div>
-            <SimulatedTag />
-          </div>
-          <AgentConsole
-            runKey={`s${s.analysisRun}`}
-            onDone={finishSynth}
-            lines={[
-              { text: 'aligning quantitative findings with feedback themes …', kind: 'dim' },
-              ...issues.map((i) => ({ text: `  ${i.agreement === 'agree' ? '✓ agree   ' : i.agreement === 'partial' ? '~ partial ' : '⚡ conflict'}  ${i.title}`, kind: (i.agreement === 'conflict' ? 'warn' : undefined) as ConsoleLine['kind'] })),
-              { text: `✓ ${issues.length} balance-issue candidates ready for designer review`, kind: 'ok' },
-            ]}
-          />
-          {synthDone && (
-            <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
-              <button className="btn primary" onClick={() => s.set({ t1Stage: 'review' })}>Review the report <Icon.arrow /></button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ───────────────────────── 3. Review ─────────────────────────
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).replace(/_/g, ' ');
 /** "the Sentinel issue" — a name the revision rules recognise */
@@ -362,15 +242,15 @@ function Review() {
   const { tables, posts } = useEvidence();
   const quant = useMemo(() => quantAgent(tables), [tables]);
   const qual = useMemo(() => qualAgent(posts), [posts]);
-  const base = useMemo(() => synthAgent(quant, qual, []), [quant, qual]);
+  // the Synthesizing Agent's issues are the base every revision note applies to (the prototype's templates before it ran)
+  const agentIssues = s.investigation?.synth.issues;
+  const base = useMemo(() => agentIssues ?? synthAgent(quant, qual, []), [agentIssues, quant, qual]);
   const report = useMemo(() => reviseReport(base, s.notes, qual), [base, s.notes, qual]);
   const lastDiff = useMemo(
     () => (s.notes.length ? diffReports(reviseReport(base, s.notes.slice(0, -1), qual).issues, report.issues) : null),
     [base, s.notes, qual, report],
   );
-  const [note, setNote] = useState('');
   const [run, setRun] = useState<Run | null>(null);
-  const [tab, setTab] = useState<'stats' | 'feedback'>('stats');
   const [open, setOpen] = useState<string | null>(s.issues[0]?.id ?? null);
 
   const revise = (text: string) => {
@@ -382,7 +262,6 @@ function Review() {
     const diff = diffReports(s.issues, next.issues);
     const checks = diff.evidence.flatMap((e) => e.lines);
     setRun({ note: t, notes, version: s.reportVersion + 1, intents, next: next.issues, diff, checks });
-    setNote('');
   };
 
   const finish = useCallback(() => {
@@ -395,8 +274,8 @@ function Review() {
   }, [run]);
 
   const select = (i: IssueCandidate) => {
-    const communities = setupAssistant(i, posts.length ? posts : []);
-    s.set({ selectedIssueId: i.id, communities, brief: null, briefApproved: false, t2Stage: 'perspectives' });
+    // Task 2's Persona Creator suggests the communities for this issue when Task 2 opens
+    s.set({ selectedIssueId: i.id, communities: [], setupRun: null, brief: null, briefApproved: false, t2Stage: 'perspectives' });
     s.remember('T1', `Issue selected: ${i.title}`, `Agreement: ${i.agreement} · confidence ${Math.round(i.confidence * 100)}%\nConditions: ${i.conditions}`);
     s.go('t2');
   };
@@ -484,62 +363,9 @@ function Review() {
             </div>
           )}
         </div>
-        <div className="col">
-          <div className="card">
-            <div className="card-head">
-              <Robot size={32} color={AGENT_COLORS.synth} />
-              <h3 className="grow">Ask the agents to revise</h3>
-              <SimulatedTag>Simulated agent · rule-based</SimulatedTag>
-            </div>
-            <textarea
-              className="textarea"
-              placeholder="e.g. Ignore Sentinel for now; focus on Diamond+ lobbies; does the Azir issue hold for Double Up?"
-              value={note}
-              disabled={!!run}
-              onChange={(e) => setNote(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) revise(note); }}
-            />
-            <div className="row" style={{ marginTop: 8 }}>
-              <span className="tiny muted grow">Understands: remove / ignore · bring back · prioritise / deprioritise · focus on high or low ranks · “does X hold for Double Up / Normal / Ranked?”</span>
-              <button className="btn sm" disabled={!note.trim() || !!run} onClick={() => revise(note)}>Request revision</button>
-            </div>
-            {s.notes.length > 0 && (
-              <div style={{ marginTop: 10 }}>
-                <h4 style={{ marginBottom: 4 }}>Revision history</h4>
-                {s.notes.map((n, k) => (
-                  <div key={k} className="quote">
-                    <b>v{k + 2}</b>: {n}
-                    <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
-                      {(report.perNote[k] ?? []).map((it, j) => <span key={j} className={`chip ${it.kind === 'unclear' ? '' : it.kind === 'remove' ? 'bad' : it.kind === 'restore' ? 'purple' : 'blue'}`}>{it.explain}</span>)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="card">
-            <div className="tabs">
-              <button className={tab === 'stats' ? 'on' : ''} onClick={() => setTab('stats')}>Statistics</button>
-              <button className={tab === 'feedback' ? 'on' : ''} onClick={() => setTab('feedback')}>Feedback themes</button>
-            </div>
-            {tab === 'stats' && <CompTable quant={quant} />}
-            {tab === 'feedback' && (
-              <div className="col">
-                {qual.clusters.map((c) => (
-                  <details key={c.themeId}>
-                    <summary className="small"><b>{c.label}</b> · {c.posts.length} posts</summary>
-                    <div style={{ marginTop: 6 }}>
-                      {c.posts.map((p) => (
-                        <div key={p.id} className="quote">“{p.text}” <span className="tiny muted">— {p.author}, {p.rank}, {p.mode}, ▲{p.upvotes}</span></div>
-                      ))}
-                    </div>
-                  </details>
-                ))}
-                {!qual.clusters.length && <p className="small muted">No feedback collected.</p>}
-                <p className="tiny muted">Posts are simulated for the prototype unless you uploaded your own.</p>
-              </div>
-            )}
-          </div>
+        <div className="col t1-review-side">
+          <QuantDataCard tables={tables} issues={s.issues} />
+          <ThemesCard posts={posts} issues={s.issues} />
         </div>
       </div>
     </div>
@@ -625,45 +451,6 @@ function WhatChanged({ version, diff, removed, onRestore }: { version: number; d
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** Average placement by comp × rank band — a sequential (single-hue) heat table. */
-function CompTable({ quant }: { quant: QuantReport }) {
-  if (!quant.compTable) return <p className="small muted">Upload a comp-by-rank table to see placement by rank band.</p>;
-  // lower placement = better = darker blue
-  const shade = (p: number) => {
-    const t = Math.max(0, Math.min(1, (4.9 - p) / 1.4));
-    const steps = ['#eef4fd', '#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf'];
-    return steps[Math.round(t * (steps.length - 1))];
-  };
-  return (
-    <div>
-      <table className="t">
-        <thead>
-          <tr><th>Composition</th>{RANK_BANDS.map((b) => <th key={b} className="num">{b}</th>)}</tr>
-        </thead>
-        <tbody>
-          {quant.compTable.map((r) => (
-            <tr key={r.comp}>
-              <td>{r.comp}</td>
-              {RANK_BANDS.map((b) => {
-                const v = r.byBand[b];
-                if (!v) return <td key={b} />;
-                const bg = shade(v.place);
-                const dark = ['#3987e5', '#256abf', '#6da7ec'].includes(bg);
-                return (
-                  <td key={b} className="num" title={`${r.comp} · ${b}: avg place ${v.place}, top 4 ${v.top4}%, pick ${v.pick}%`} style={{ background: bg, color: dark ? '#fff' : 'var(--ink)' }}>
-                    {v.place.toFixed(2)}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="tiny muted" style={{ marginTop: 6 }}>Average placement (lower is stronger; 4.5 is neutral). Darker = stronger. Hover a cell for top-4 and pick rate.</p>
     </div>
   );
 }

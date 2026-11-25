@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useProject } from '../store/project';
+import { ApiKeyCard } from './ApiKeyCard';
 import HowItWorks from './HowItWorks';
 import { AGENT_COLORS, Icon, Robot } from './common';
 
 const TASKS = [
-  { id: 't1' as const, n: 1, color: 'var(--brand-soft)', ink: 'var(--brand)', title: 'Investigate and frame the balance issue', text: 'Upload gameplay statistics and player feedback (or run a simulated web crawl). Quantitative and Qualitative Agents analyse it; a Synthesizing Agent proposes balance-issue candidates you review, comment on and select.' },
-  { id: 't2' as const, n: 2, color: 'var(--teal-soft)', ink: 'var(--teal)', title: 'Configure perspectives and design priorities', text: 'A Setup Assistant suggests the player communities affected by the issue. You refine representatives, set weights, priorities and hard limits in plain English, and approve a negotiation brief (JSON).' },
-  { id: 't3' as const, n: 3, color: 'var(--purple-soft)', ink: 'var(--purple)', title: 'Negotiate a proposal (not in this prototype)', text: 'Multi-round negotiation between perspective agents is out of scope for the low-fi stage. A placeholder lets you pick a candidate change (or write your own) to carry into testing.' },
+  { id: 't1' as const, n: 1, color: 'var(--brand-soft)', ink: 'var(--brand)', title: 'Investigate and frame the balance issue', text: 'Upload gameplay statistics and player feedback (or run a simulated web crawl). Quantitative and Qualitative Agents analyse it; a Synthesizing Agent proposes balance-issue candidates you review and select.' },
+  { id: 't2' as const, n: 2, color: 'var(--teal-soft)', ink: 'var(--teal)', title: 'Configure perspectives and design priorities', text: 'A Persona Creator suggests the player communities affected by the issue. You refine representatives, set weights, priorities and hard limits in plain English, and approve a negotiation brief (JSON).' },
+  { id: 't3' as const, n: 3, color: 'var(--purple-soft)', ink: 'var(--purple)', title: 'Negotiate a change', text: 'Advocate agents for each community judge the options a drafter agent writes, while code checks every claim against your limits and the record. Negotiate the issue from Task 1 with the communities from Task 2: pick a strategy, run one or many negotiations with GPT-6 Luna, step through them round by round, then carry an option into testing.' },
   { id: 't4' as const, n: 4, color: 'var(--accent-soft)', ink: '#b45a17', title: 'Choose a change, test it, and reassess', text: 'A simplified, mathematical TFT combat sandbox with all 65 Set 18 units. Place units, edit trait/unit numbers, watch HP and mana change, A/B-test baseline vs. your change, compare expected vs. actual, and decide.' },
 ];
 
@@ -24,7 +25,7 @@ export default function Home() {
           </h1>
           <p className="muted">
             BalanceBuddies is a multi-agent decision-support tool. The designer stays the decision-maker; agents investigate evidence, keep
-            community perspectives separate and help test changes. This prototype walks through Core Tasks 1, 2 and 4.
+            community perspectives separate and help test changes. This prototype walks through all four Core Tasks.
           </p>
           <div className="row wrap" style={{ marginTop: 6 }}>
             <button className="btn primary" onClick={() => go('t1')}>Start the walk-through <Icon.arrow /></button>
@@ -36,9 +37,11 @@ export default function Home() {
           <Robot size={64} color={AGENT_COLORS.quant} label="Quantitative Agent" />
           <Robot size={64} color={AGENT_COLORS.qual} label="Qualitative Agent" />
           <Robot size={64} color={AGENT_COLORS.synth} label="Synthesizing Agent" />
-          <Robot size={64} color={AGENT_COLORS.setup} label="Setup Assistant" />
+          <Robot size={64} color={AGENT_COLORS.setup} label="Persona Creator" />
         </div>
       </div>
+
+      <ApiKeyCard />
 
       <div className="grid2">
         {TASKS.map((t) => (
@@ -58,9 +61,9 @@ export default function Home() {
           <table className="t">
             <tbody>
               <tr><td>File upload, CSV parsing, filtering, de-duplication, theme clustering, statistics</td><td><span className="chip good">Real (conventional code)</span></td></tr>
-              <tr><td>Web crawl, agent “thinking” and wording of findings</td><td><span className="chip orange">Simulated</span></td></tr>
-              <tr><td>Community suggestions, negotiation brief JSON</td><td><span className="chip orange">Template-based</span></td></tr>
-              <tr><td>Multi-agent negotiation (Task 3)</td><td><span className="chip">Placeholder</span></td></tr>
+              <tr><td>Web crawl (sample player posts)</td><td><span className="chip orange">Simulated</span></td></tr>
+              <tr><td>Task 1 agents (Quantitative, Qualitative, Synthesizing) and Task 2’s Persona Creator</td><td><span className="chip good">Real (GPT-6 Luna with your API key; rule-based without one)</span></td></tr>
+              <tr><td>Multi-agent negotiation (Task 3)</td><td><span className="chip good">Real (GPT-6 Luna with your API key; saved runs open anywhere)</span></td></tr>
               <tr><td>Combat simulation, trait math, A/B testing (Task 4)</td><td><span className="chip good">Real (simplified rules)</span></td></tr>
             </tbody>
           </table>

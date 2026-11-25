@@ -7,6 +7,8 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Community, IssueCandidate } from '../agents/analysis';
+import type { SetupCheck } from '../agents/setup/assistant';
+import type { InvestigationRun } from '../agents/investigate/run';
 import { DEFAULT_FORMAT, type NegotiationBrief, type NegotiationFormat, type Priority } from '../agents/brief';
 import { alignToBaseline, baselineData } from '../data';
 import type { FeedbackPost } from '../mock/feedback';
@@ -58,10 +60,56 @@ export interface Decision {
   note: string;
 }
 
+/** The Persona Creator's last run for the selected issue (Task 2), for the page: who suggested the communities, from what, and what code checked. */
+export interface SetupRunMeta {
+  issueId: string;
+  origin: 'agent' | 'rule-based';
+  /** e.g. "GPT-6 Luna via OpenRouter" or "Rule-based Persona Creator" */
+  agents: string;
+  model: string;
+  reasoning: string | null;
+  at: string;
+  cost: number | null;
+  calls: number;
+  /** how long the run took (live runs) */
+  seconds?: number;
+  /** where the dev server saved the run (live runs) */
+  file: string | null;
+  posts: number;
+  stats: number;
+  left: { postsOffIssue: number; postsShortOrDuplicate: number; rowsOffIssue: number; tablesUnread: string[] };
+  /** names of the issue's units and traits the evidence had to name */
+  names: string[];
+  checks: SetupCheck[];
+  note: string;
+  /** why the rule-based Persona Creator was used (no dev server, no key, the designer's choice) */
+  why?: string;
+}
+
+type Part<K extends 'quant' | 'qual' | 'synth'> = Omit<InvestigationRun[K], 'calls'>;
+/**
+ * The Task 1 agents' last investigation, for the page (the run record without its prompts and answers, which the dev
+ * server saves under runs/analysis/): the two analysts' checked reports and the synthesis.
+ */
+export type InvestigationView = Omit<InvestigationRun, 'quant' | 'qual' | 'synth'> & {
+  quant: Part<'quant'>;
+  qual: Part<'qual'>;
+  synth: Part<'synth'>;
+  /** the analysis run (analysisRun) it belongs to */
+  run: number;
+  origin: 'agent' | 'rule-based';
+  /** e.g. "GPT-6 Luna via OpenRouter" or "Rule-based Task 1 agents" */
+  agents: string;
+  /** where the dev server saved the full record (live runs) */
+  file: string | null;
+  /** why the rule-based agents were used (no dev server, no key, the demo, the designer's choice) */
+  why?: string;
+};
+
 export interface Proposal {
   id: string;
   title: string;
-  origin: 'placeholder' | 'designer';
+  origin: 'placeholder' | 'designer' | 'negotiation';
   rationale: string;
   expected?: { min: number; max: number };
 }
@@ -71,6 +119,7 @@ interface State {
   sources: Source[];
   t1Stage: 'collect' | 'analyze' | 'review';
   analysisRun: number; // increments each time agents run
+  investigation: InvestigationView | null;
   notes: string[];
   reportVersion: number;
   issues: IssueCandidate[];
@@ -78,6 +127,7 @@ interface State {
   selectedIssueId: string | null;
 
   communities: Community[];
+  setupRun: SetupRunMeta | null;
   priorities: Priority[];
   limits: string[];
   format: NegotiationFormat;
@@ -113,12 +163,14 @@ const initial = (): State => ({
   sources: [],
   t1Stage: 'collect',
   analysisRun: 0,
+  investigation: null,
   notes: [],
   reportVersion: 0,
   issues: [],
   dismissed: [],
   selectedIssueId: null,
   communities: [],
+  setupRun: null,
   priorities: [
     { id: 'p1', text: 'Reduce the dominance of the top composition in high-rank lobbies' },
     { id: 'p2', text: 'Keep at least three viable compositions across all ranks' },

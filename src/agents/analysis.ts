@@ -7,6 +7,7 @@
  * the "interpretation" sentences are templates.
  */
 import { reviseReport } from './revision';
+import { suggestCommunitiesNow } from './setup/rulebased';
 import type { FeedbackPost } from '../mock/feedback';
 import { THEMES } from '../mock/feedback';
 import type { CsvTable } from './preprocess';
@@ -208,6 +209,10 @@ export interface IssueCandidate {
   affected: string[]; // unit/trait ids
   suggestedCommunities: string[];
   revisedNote?: string;
+  /** Task 1 agents: the findings (F…), themes (T…) and disagreements (D…) of the analysts' reports it rests on */
+  basis?: { findings: string[]; themes: string[]; disagreements: string[] };
+  /** who wrote it: the live Synthesizing Agent or the rule-based one */
+  origin?: 'agent' | 'rule-based';
 }
 
 export function synthAgent(q: QuantReport, l: QualReport, designerNotes: string[] = []): IssueCandidate[] {
@@ -290,11 +295,38 @@ export function applyNotes(issues: IssueCandidate[], notes: string[], qual?: Qua
   return reviseReport(issues, notes, qual).issues;
 }
 
-// ───────────────────────── Setup Assistant (Task 2) ─────────────────────────
+// ───────────────────────── Persona Creator (Task 2) ─────────────────────────
 export interface Representative {
   id: string;
   name: string;
   need: string;
+}
+
+/** What the Persona Creator said about one concern (aligned with `concerns`; null for a concern the designer added). */
+export interface CommunityConcernNote {
+  /** unit / trait ids of the issue the concern is about */
+  about: string[];
+  direction: 'cut' | 'keep' | 'increase';
+  /** evidence = cites the community's evidence; inferred = follows only from who the community is */
+  support: 'evidence' | 'inferred';
+  /** one sentence: what the concern rests on */
+  basis: string;
+  /** indices into the community's `evidence` */
+  evidence: number[];
+}
+
+/** Where one evidence line comes from (aligned with `evidence`; null for a line the designer typed). */
+export interface CommunityEvidenceNote {
+  kind: 'feedback' | 'stat';
+  /** why it speaks for this community */
+  why: string;
+  source: string;
+  rank: string;
+  mode: string;
+  /** yes = inside the community's rank bands and modes; unknown = the item does not state them */
+  fit: 'yes' | 'unknown';
+  /** the post's id (feedback) */
+  ref?: string;
 }
 
 export interface Community {
@@ -302,51 +334,30 @@ export interface Community {
   name: string;
   description: string;
   concerns: string[];
+  /** a few words per concern (aligned with `concerns`), for the brief overview; '' = shorten the concern itself */
+  concernLabels?: string[];
   evidence: string[];
   representatives: Representative[];
   weight: number; // 0..100 (designer-assigned importance)
   included: boolean;
   temperament: string;
+  // ── optional, from the Persona Creator (src/agents/setup); Task 3 reads only the kind of each evidence line and each concern's evidence ──
+  /** where the community plays; empty lists = every rank band / mode */
+  scope?: { rankBands: string[]; modes: string[] };
+  stake?: 'high' | 'medium' | 'low';
+  stakeWhy?: string;
+  includeWhy?: string;
+  concernNotes?: (CommunityConcernNote | null)[];
+  evidenceNotes?: (CommunityEvidenceNote | null)[];
+  /** who suggested it: the live agent, the rule-based Persona Creator, or the designer */
+  origin?: 'agent' | 'rule-based' | 'designer';
 }
 
-export function setupAssistant(issue: IssueCandidate, posts: FeedbackPost[]): Community[] {
-  const pick = (pred: (p: FeedbackPost) => boolean) => posts.filter(pred).sort((a, b) => b.upvotes - a.upvotes).slice(0, 2).map((p) => `“${p.text}” — ${p.author} (${p.rank ?? 'unknown'}, ${p.mode ?? 'unknown'})`);
-  const all: Community[] = [
-    {
-      id: 'competitive', name: 'Competitive / high-rank', description: 'Diamond and Master+ ranked players optimising placement.',
-      concerns: ['Wants more than two viable comps at the top', 'Prefers targeted nerfs to the mechanic causing dominance'],
-      evidence: pick((p) => p.rank === 'Master+' || p.rank === 'Diamond'),
-      representatives: [{ id: 'competitive-1', name: 'Competitive rep', need: 'Composition diversity in high-rank lobbies' }],
-      weight: 35, included: true, temperament: 'Analytical, cites statistics, tolerant of bigger changes',
-    },
-    {
-      id: 'casual', name: 'Casual / solo players', description: 'Iron–Gold ranked and Normal-mode players playing for fun.',
-      concerns: ['Wants to try fun comps without losing to the same meta build', 'Dislikes every game ending the same way'],
-      evidence: pick((p) => (p.rank === 'Iron–Gold' || p.mode === 'Normal') && p.mode !== 'Double Up'),
-      representatives: [{ id: 'casual-1', name: 'Casual rep', need: 'Variety and fun in normal games' }],
-      weight: 25, included: true, temperament: 'Experience-focused, sensitive to frustration',
-    },
-    {
-      id: 'friends', name: 'Friend groups (Double Up)', description: 'Players queuing together who combine and support each other’s boards.',
-      concerns: ['Team synergy and supporting a partner’s board', 'One partner should not be forced into a support-only role'],
-      evidence: pick((p) => p.mode === 'Double Up'),
-      representatives: [{ id: 'friends-1', name: 'Double Up rep', need: 'Combinable synergies between partners' }],
-      weight: 15, included: true, temperament: 'Cooperative, values shared fun over individual power',
-    },
-    {
-      id: 'beginners', name: 'Beginners', description: 'New players who learn by copying guide comps.',
-      concerns: ['Clear, understandable trait rules', 'A reliable, easy comp to learn the game with'],
-      evidence: pick((p) => /beginner|new player|guide|understand/.test(p.text.toLowerCase())),
-      representatives: [{ id: 'beginners-1', name: 'Beginner rep', need: 'Accessibility of the comps they copy' }],
-      weight: 15, included: true, temperament: 'Cautious, prefers small changes',
-    },
-    {
-      id: 'riftbeast_fans', name: 'Riftbeast enjoyers', description: 'Players who like the growing-beasts fantasy and play it often.',
-      concerns: ['Keep the fantasy of beasts growing', 'Avoid gutting the comp’s early game'],
-      evidence: pick((p) => /fantasy|early game|cool/.test(p.text.toLowerCase())),
-      representatives: [{ id: 'riftbeast_fans-1', name: 'Riftbeast rep', need: 'Preserve the comp identity' }],
-      weight: 10, included: true, temperament: 'Defensive of the comp, open to growth-number tweaks',
-    },
-  ];
-  return all.map((c) => ({ ...c, included: issue.suggestedCommunities.includes(c.id) }));
+/**
+ * Task 2's rule-based suggestion for an issue (no model): the offline fallback and the test agent of the Setup
+ * Assistant (src/agents/setup). Issue-specific: concerns follow the issue's statistics at each community's rank bands,
+ * and evidence comes only from posts and rows that name the issue's units or traits.
+ */
+export function setupAssistant(issue: IssueCandidate, posts: FeedbackPost[], tables: (CsvTable & { note?: string })[] = []): Community[] {
+  return suggestCommunitiesNow({ issue, posts, tables }).communities;
 }

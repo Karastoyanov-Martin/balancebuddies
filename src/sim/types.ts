@@ -170,6 +170,8 @@ export interface UnitDef {
   manaRegen?: number;
   ability: AbilityDef;
   passive?: Passive;
+  /** where the numbers come from / what was corrected (shown in the unit panel; not simulated) */
+  dataNote?: string;
 }
 
 export type TraitStatus = 'simulated' | 'approximated' | 'not-simulated';

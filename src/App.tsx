@@ -13,7 +13,7 @@ const STEPS: { id: StepId; n: string; t: string; s: string }[] = [
   { id: 'home', n: '0', t: 'Overview', s: 'Walk path & scope' },
   { id: 't1', n: '1', t: 'Investigate the issue', s: 'Evidence → agents → report' },
   { id: 't2', n: '2', t: 'Configure perspectives', s: 'Communities, weights, limits' },
-  { id: 't3', n: '3', t: 'Negotiate', s: 'Placeholder in this prototype' },
+  { id: 't3', n: '3', t: 'Negotiate', s: 'Agents negotiate a change' },
   { id: 't4', n: '4', t: 'Test & reassess', s: 'Combat sandbox' },
 ];
 
@@ -69,7 +69,7 @@ export default function App() {
         {STEPS.map((st) => (
           <button
             key={st.id}
-            className={`nav-item ${s.step === st.id ? 'active' : ''} ${done[st.id] ? 'done' : ''} ${st.id === 't3' ? 'muted' : ''}`}
+            className={`nav-item ${s.step === st.id ? 'active' : ''} ${done[st.id] ? 'done' : ''}`}
             onClick={() => s.go(st.id)}
           >
             <span className="num">{done[st.id] ? <Icon.check /> : st.n}</span>
@@ -80,7 +80,7 @@ export default function App() {
           </button>
         ))}
         <div className="foot">
-          Runs fully offline in the browser. Agents in Tasks 1–2 are simulated; the Task 4 combat simulation is real.
+          Runs in the browser. Task 1’s three agents, Task 2’s Persona Creator and Task 3’s negotiation run with GPT-6 Luna (your OpenRouter key on the Overview page, or npm run dev; rule-based without one); the Task 4 combat simulation is real.
         </div>
       </nav>
 
