@@ -50,7 +50,7 @@ export default function App() {
         <div className="brand">
           <Robot size={30} />
           <div>
-            BalanceBuddies <small>low-fidelity prototype · TFT Set 18 · patch {PATCH}</small>
+            BalanceBuddies <small>high-fidelity prototype · TFT Set 18 · patch {PATCH}</small>
           </div>
         </div>
         <div className="spacer" />
