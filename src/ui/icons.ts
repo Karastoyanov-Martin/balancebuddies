@@ -1,6 +1,7 @@
 /*
  * Champion icons from Riot's Data Dragon (public CDN, CORS-enabled).
- * 1. fetch the latest version + tft-champion.json in the browser
+ * 1. find the newest Data Dragon version whose tft-champion.json still has Set 18 (from 16.23.1 on it holds Set 19
+ *    only; 16.22.1 has all 65 Set 18 units)
  * 2. pick the Set 18 entries (ids contain "18"), map by champion name
  * 3. crop the centre of each splash into a 96×96 JPEG and cache it in localStorage
  * After one online load the icons work offline. Without network the UI shows initials.
@@ -22,6 +23,26 @@ export function mapSet18Icons(json: { data: Record<string, DDragonChamp> }, vers
     out[c.name] = `${DD}/cdn/${version}/img/tft-champion/${c.image.full}`;
   }
   return out;
+}
+
+/** a version known to have Set 18, tried first next time */
+const VERSION_KEY = 'balancebuddies-icons-version';
+
+/**
+ * The newest version (of the first `tries`) whose champion list has Set 18, and its icon URLs; null if none has.
+ * A version found before is tried first.
+ */
+export async function findSet18Version(versions: string[], champions: (version: string) => Promise<{ data: Record<string, DDragonChamp> }>, known?: string | null, tries = 12): Promise<{ version: string; urls: Record<string, string> } | null> {
+  const order = [...new Set([...(known && versions.includes(known) ? [known] : []), ...versions.slice(0, tries)])];
+  for (const v of order) {
+    try {
+      const urls = mapSet18Icons(await champions(v), v);
+      if (Object.keys(urls).length >= 60) return { version: v, urls };
+    } catch {
+      /* this version's list did not load: try the next one */
+    }
+  }
+  return null;
 }
 
 type Status = 'idle' | 'loading' | 'ready' | 'offline' | 'error';
@@ -100,9 +121,23 @@ export const useIcons = create<IconState>((set, get) => ({
     set({ status: 'loading', message: 'Loading icons from Riot Data Dragon…' });
     try {
       const versions: string[] = await fetch(`${DD}/api/versions.json`).then((r) => r.json());
-      const v = versions[0];
-      const json = await fetch(`${DD}/cdn/${v}/data/en_US/tft-champion.json`).then((r) => r.json());
-      const urls = mapSet18Icons(json, v);
+      let known: string | null = null;
+      try {
+        known = localStorage.getItem(VERSION_KEY);
+      } catch {
+        /* no storage */
+      }
+      const found = await findSet18Version(versions, (version) => fetch(`${DD}/cdn/${version}/data/en_US/tft-champion.json`).then((r) => r.json()), known);
+      if (!found) {
+        set({ status: 'error', message: 'Riot Data Dragon no longer lists the Set 18 champions — showing initials.' });
+        return;
+      }
+      const { version: v, urls } = found;
+      try {
+        localStorage.setItem(VERSION_KEY, v);
+      } catch {
+        /* storage full / blocked */
+      }
       const icons: Record<string, string> = force ? {} : { ...get().icons };
       const entries = Object.entries(urls).filter(([name]) => force || !icons[name]);
       let done = 0;

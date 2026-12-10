@@ -5,7 +5,7 @@ import HowItWorks from './HowItWorks';
 import { AGENT_COLORS, Icon, Robot } from './common';
 
 const TASKS = [
-  { id: 't1' as const, n: 1, color: 'var(--brand-soft)', ink: 'var(--brand)', title: 'Investigate and frame the balance issue', text: 'Upload gameplay statistics and player feedback (or run a simulated web crawl). Quantitative and Qualitative Agents analyse it; a Synthesizing Agent proposes balance-issue candidates you review and select.' },
+  { id: 't1' as const, n: 1, color: 'var(--brand-soft)', ink: 'var(--brand)', title: 'Investigate and frame the balance issue', text: 'Collect a patch’s real Reddit feedback and web statistics — two pairs of collector agents check each other — or upload your own. Quantitative and Qualitative Agents analyse it; a Synthesizing Agent proposes balance-issue candidates you review and select.' },
   { id: 't2' as const, n: 2, color: 'var(--teal-soft)', ink: 'var(--teal)', title: 'Configure perspectives and design priorities', text: 'A Persona Creator suggests the player communities affected by the issue. You refine representatives, set weights, priorities and hard limits in plain English, and approve a negotiation brief (JSON).' },
   { id: 't3' as const, n: 3, color: 'var(--purple-soft)', ink: 'var(--purple)', title: 'Negotiate a change', text: 'Advocate agents for each community judge the options a drafter agent writes, while code checks every claim against your limits and the record. Negotiate the issue from Task 1 with the communities from Task 2: pick a strategy, run one or many negotiations with GPT-6 Luna, step through them round by round, then carry an option into testing.' },
   { id: 't4' as const, n: 4, color: 'var(--accent-soft)', ink: '#b45a17', title: 'Choose a change, test it, and reassess', text: 'A simplified, mathematical TFT combat sandbox with all 65 Set 18 units. Place units, edit trait/unit numbers, watch HP and mana change, A/B-test baseline vs. your change, compare expected vs. actual, and decide.' },
@@ -61,7 +61,8 @@ export default function Home() {
           <table className="t">
             <tbody>
               <tr><td>File upload, CSV parsing, filtering, de-duplication, theme clustering, statistics</td><td><span className="chip good">Real (conventional code)</span></td></tr>
-              <tr><td>Web crawl (sample player posts)</td><td><span className="chip orange">Simulated</span></td></tr>
+              <tr><td>Evidence collection: Reddit crawler (Arctic Shift archive) and four collector agents with web search, cross-checked in pairs</td><td><span className="chip good">Real (crawler free; agents with your API key)</span></td></tr>
+              <tr><td>Sample feedback posts (offered in Task 1)</td><td><span className="chip orange">Written for the prototype</span></td></tr>
               <tr><td>Task 1 agents (Quantitative, Qualitative, Synthesizing) and Task 2’s Persona Creator</td><td><span className="chip good">Real (GPT-6 Luna with your API key; rule-based without one)</span></td></tr>
               <tr><td>Multi-agent negotiation (Task 3)</td><td><span className="chip good">Real (GPT-6 Luna with your API key; saved runs open anywhere)</span></td></tr>
               <tr><td>Combat simulation, trait math, A/B testing (Task 4)</td><td><span className="chip good">Real (simplified rules)</span></td></tr>

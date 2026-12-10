@@ -64,6 +64,8 @@ export function readSetupRequest(body: unknown): SetupLiveRequest {
       date: text(p.date, 40),
       text: text(p.text, 4000),
       upvotes: Number(p.upvotes) || 0,
+      ...(p.url ? { url: text(p.url, 400) } : {}),
+      ...(p.thread ? { thread: text(p.thread, 300) } : {}),
     };
   });
   const tables = (Array.isArray(b.tables) ? b.tables.slice(0, 20) : []).map((x) => {

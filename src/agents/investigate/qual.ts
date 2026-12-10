@@ -111,7 +111,7 @@ Rules:
 - IDs (P1…) go only in evidence fields. In every sentence, name posts and players in words ("Master+ ranked players").`;
 
 const postLine = (p: PostItem, themes: Map<string, string>) =>
-  `${p.id} · [${p.rank === 'unknown' ? 'rank not stated' : p.rank} · ${p.mode === 'unknown' ? 'mode not stated' : p.mode} · ${p.source} · ${p.upvotes} upvotes · ${p.date} · code's theme: ${themes.get(p.theme) ?? p.theme}] ${p.text}`;
+  `${p.id} · [${p.rank === 'unknown' ? 'rank not stated' : p.rank} · ${p.mode === 'unknown' ? 'mode not stated' : p.mode} · ${p.source} · ${p.upvotes} upvotes · ${p.date}${p.thread ? ` · comment in the thread “${p.thread.slice(0, 90)}”` : ''} · code's theme: ${themes.get(p.theme) ?? p.theme}] ${p.text}`;
 
 export function qualPrompt(pools: InvestigationPools): { system: string; user: string } {
   const themes = new Map(pools.themes.map((t) => [t.id, t.label]));

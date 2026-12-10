@@ -1,16 +1,13 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { qualAgent, quantAgent, synthAgent, type IssueCandidate } from '../../agents/analysis';
 import { diffIsEmpty, diffReports, reviseReport, type NoteIntent, type RemovedIssue, type ReportDiff } from '../../agents/revision';
-import { feedbackFromFile, parseCsv, preprocessFeedback } from '../../agents/preprocess';
-import { SAMPLE_FEEDBACK, type FeedbackPost } from '../../mock/feedback';
-import { COMP_BY_RANK_CSV, UNIT_STATS_CSV } from '../../mock/stats';
-import { uid, useProject, type Source } from '../../store/project';
+import { parseCsv } from '../../agents/preprocess';
+import type { FeedbackPost } from '../../mock/feedback';
+import { useProject } from '../../store/project';
 import { AGENT_COLORS, AgentConsole, Icon, Robot, SimulatedTag, type ConsoleLine } from '../common';
 import { Analysis } from './Analysis';
-import { requestInvestigation } from './investigate';
+import { Collect } from './Collect';
 import { QuantDataCard, ThemesCard } from './ReportSide';
-
-const CRAWL_SOURCES = ['reddit/r/CompetitiveTFT', 'reddit/r/TeamfightTactics', 'official forum', 'patch-notes comments'] as const;
 
 export function useEvidence() {
   const sources = useProject((s) => s.sources);
@@ -31,7 +28,7 @@ export default function Task1() {
         <Robot size={46} color={AGENT_COLORS.synth} />
         <div className="grow">
           <h1>Core Task 1 · Investigate and frame the balance issue</h1>
-          <p>Collect evidence, let the Quantitative and Qualitative Agents analyse it in parallel, then review the Synthesizing Agent’s issue candidates, with the statistics and the thematic analysis beside them, and select the issue to investigate.</p>
+          <p>Collect real evidence for a patch, let the Quantitative and Qualitative Agents analyse it in parallel, then review the Synthesizing Agent’s issue candidates and select the issue to investigate.</p>
         </div>
       </div>
       <div className="substeps">
@@ -50,182 +47,6 @@ export default function Task1() {
       {stage === 'collect' && <Collect />}
       {stage === 'analyze' && <Analysis />}
       {stage === 'review' && <Review />}
-    </div>
-  );
-}
-
-// ───────────────────────── 1. Collect ─────────────────────────
-function Collect() {
-  const s = useProject();
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const { posts } = useEvidence();
-  const pre = useMemo(() => preprocessFeedback(posts), [posts]);
-
-  const addFiles = async (files: FileList | File[]) => {
-    const added: Source[] = [];
-    for (const f of Array.from(files)) {
-      const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-      const base = { id: uid(), name: f.name, kind: 'upload' as const, size: f.size, addedAt: new Date().toISOString() };
-      if (ext === 'csv') {
-        const text = await f.text();
-        added.push({ ...base, type: 'stats', text });
-      } else if (['txt', 'md', 'json'].includes(ext)) {
-        const text = await f.text();
-        const ps = feedbackFromFile(f.name, text);
-        added.push({ ...base, type: 'feedback', posts: ps });
-      } else {
-        added.push({ ...base, type: 'other', note: 'Format not readable in the prototype (stored as reference only)' });
-      }
-    }
-    s.set({ sources: [...s.sources, ...added] });
-  };
-
-  const addSamples = () => {
-    const now = new Date().toISOString();
-    s.set({
-      sources: [
-        ...s.sources.filter((x) => !x.name.startsWith('unit_stats_18.5') && !x.name.startsWith('comp_by_rank_18.5')),
-        { id: uid(), name: 'unit_stats_18.5.csv', kind: 'sample', type: 'stats', size: UNIT_STATS_CSV.length, addedAt: now, text: UNIT_STATS_CSV, note: 'Real public snapshot (metabot.gg, patch 18.5)' },
-        { id: uid(), name: 'comp_by_rank_18.5.csv', kind: 'sample', type: 'stats', size: COMP_BY_RANK_CSV.length, addedAt: now, text: COMP_BY_RANK_CSV, note: 'Simulated internal telemetry export' },
-      ],
-    });
-  };
-
-  const stats = s.sources.filter((x) => x.type === 'stats').length;
-  const fb = s.sources.filter((x) => x.type === 'feedback').length;
-
-  return (
-    <div className="stack">
-      <div className="grid2">
-        <div className="card">
-          <div className="card-head">
-            <Icon.upload />
-            <h3 className="grow">Upload documents</h3>
-            <span className="chip good">Real parsing</span>
-          </div>
-          <div
-            className={`dropzone ${over ? 'over' : ''}`}
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
-            onClick={() => input.current?.click()}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="bold">Drop files here or click to browse</div>
-            <div className="small muted" style={{ marginTop: 4 }}>
-              .csv → gameplay statistics · .txt / .md / .json → player feedback (one post per line or paragraph) · other formats are stored as references
-            </div>
-            <input ref={input} type="file" multiple hidden accept=".csv,.txt,.md,.json,.pdf,.docx,.xlsx" onChange={(e) => e.target.files && addFiles(e.target.files)} />
-          </div>
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn sm" onClick={addSamples}><Icon.plus /> Add sample statistics (2 CSV files)</button>
-          </div>
-          <p className="tiny muted" style={{ marginTop: 8 }}>
-            CSV formats the Quantitative Agent understands: <code>comp, rank_band, games, avg_place, top4_rate, pick_rate</code> or <code>unit, cost, avg_place, top4_rate, pick_rate</code>.
-          </p>
-        </div>
-        <CrawlCard />
-      </div>
-
-      <div className="card">
-        <div className="card-head">
-          <h3 className="grow">Evidence collected</h3>
-          <span className="chip blue">{stats} statistics</span>
-          <span className="chip teal">{fb} feedback sources · {posts.length} posts</span>
-        </div>
-        {s.sources.length === 0 && <p className="muted">No evidence yet. Upload files, add the sample statistics, or run the crawl.</p>}
-        {s.sources.map((src) => (
-          <div className="file-row" key={src.id}>
-            <div className="file-icon" style={{ background: src.type === 'stats' ? 'var(--brand-soft)' : src.type === 'feedback' ? 'var(--teal-soft)' : 'var(--surface-3)', color: src.type === 'stats' ? 'var(--brand)' : 'var(--teal)' }}>
-              {src.type === 'stats' ? 'CSV' : src.type === 'feedback' ? 'TXT' : 'DOC'}
-            </div>
-            <div className="grow">
-              <div className="bold small">{src.name}</div>
-              <div className="tiny muted">
-                {src.kind === 'crawl' ? 'Simulated crawl' : src.kind === 'sample' ? 'Sample' : 'Uploaded'} ·{' '}
-                {src.type === 'stats' ? `${parseCsv(src.text ?? '').rows.length} rows` : src.type === 'feedback' ? `${src.posts?.length ?? 0} posts` : `${Math.round(src.size / 1024)} KB`}
-                {src.note ? ` · ${src.note}` : ''}
-              </div>
-            </div>
-            <button className="btn xs ghost" onClick={() => s.set({ sources: s.sources.filter((x) => x.id !== src.id) })} aria-label={`Remove ${src.name}`}><Icon.trash /></button>
-          </div>
-        ))}
-        {posts.length > 0 && (
-          <div className="banner info" style={{ marginTop: 12 }}>
-            <Icon.info />
-            <div>
-              <b>Conventional preprocessing (before any agent):</b> {pre.total} posts → {pre.filtered.length} filtered as too short/off-topic, {pre.duplicates.length} near-duplicates removed, <b>{pre.kept.length} kept</b> for the Qualitative Agent.
-            </div>
-          </div>
-        )}
-        <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
-          {stats === 0 || fb === 0 ? <span className="small muted">Tip: both statistics and feedback give the agents something to compare.</span> : null}
-          <button className="btn primary" disabled={!s.sources.length} onClick={() => requestInvestigation()}>
-            <Icon.brain /> Send to agents
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CrawlCard() {
-  const [picked, setPicked] = useState<string[]>([...CRAWL_SOURCES]);
-  const [keywords, setKeywords] = useState('riftbeast, elder dragon, azir, sentinel, comps, double up, beginner');
-  const [running, setRunning] = useState(0);
-  const lines: ConsoleLine[] = useMemo(() => {
-    const kws = keywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
-    const matched = SAMPLE_FEEDBACK.filter((p) => picked.includes(p.source));
-    const out: ConsoleLine[] = [{ text: `$ crawl --since 2026-10-21 (patch 18.5) --keywords "${kws.join('", "')}"`, kind: 'dim' }];
-    for (const src of picked) {
-      const n = matched.filter((p) => p.source === src).length;
-      out.push({ text: `→ fetching ${src} … ${n} matching threads` });
-    }
-    out.push({ text: `✓ ${matched.length} posts collected · metadata kept: rank flair, mode, date, upvotes`, kind: 'ok' });
-    return out;
-  }, [picked, keywords]);
-
-  const finish = useCallback(() => {
-    const posts = SAMPLE_FEEDBACK.filter((p) => picked.includes(p.source));
-    const st = useProject.getState();
-    st.set({
-      sources: [
-        ...st.sources.filter((x) => x.kind !== 'crawl'),
-        { id: uid(), name: `web-crawl ${new Date().toLocaleDateString()}.json`, kind: 'crawl', type: 'feedback', size: JSON.stringify(posts).length, addedAt: new Date().toISOString(), posts, note: 'Simulated crawl — posts are written for the prototype, not real quotes' },
-      ],
-    });
-    st.remember('T1', 'Simulated web crawl', `${posts.length} posts from ${picked.length} sources`);
-  }, [picked]);
-
-  return (
-    <div className="card">
-      <div className="card-head">
-        <Icon.globe />
-        <h3 className="grow">Collect player feedback (web crawl)</h3>
-        <SimulatedTag />
-      </div>
-      <div className="col">
-        <div className="row wrap">
-          {CRAWL_SOURCES.map((src) => (
-            <span key={src} className={`chip click ${picked.includes(src) ? 'on' : ''}`} onClick={() => setPicked((p) => (p.includes(src) ? p.filter((x) => x !== src) : [...p, src]))}>
-              {src}
-            </span>
-          ))}
-        </div>
-        <label className="field">
-          Keywords
-          <input className="input" value={keywords} onChange={(e) => setKeywords(e.target.value)} />
-        </label>
-        <div className="row">
-          <button className="btn" disabled={!picked.length} onClick={() => setRunning((r) => r + 1)}>
-            <Icon.globe /> {running ? 'Run crawl again' : 'Run crawl'}
-          </button>
-          <span className="small muted">Collects posts since patch 18.5 (21 Oct 2026).</span>
-        </div>
-        {running > 0 && <AgentConsole lines={lines} runKey={running} speed={220} onDone={finish} />}
-      </div>
     </div>
   );
 }

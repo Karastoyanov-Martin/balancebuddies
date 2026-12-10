@@ -1,17 +1,25 @@
 /*
- * SIMULATED player feedback used by the "web crawl" demo in Core Task 1.
+ * SIMULATED player feedback offered as sample feedback in Core Task 1 (and used by the demo and the tests).
  * These posts are written for the prototype — they are NOT real quotes from real players.
- * Handles are fictional. Each post carries the metadata a real crawler would keep.
+ * Handles are fictional. Each post carries the metadata a real crawler keeps. Real posts come from Task 1's
+ * evidence collection (src/agents/collect: the Reddit archive and the collector agents).
  */
+/** where a post comes from: a subreddit ("reddit/r/CompetitiveTFT"), a website's domain, or an uploaded file */
+export type FeedbackSource = 'reddit/r/CompetitiveTFT' | 'reddit/r/TeamfightTactics' | 'official forum' | 'patch-notes comments' | 'upload' | (string & {});
+
 export interface FeedbackPost {
   id: string;
-  source: 'reddit/r/CompetitiveTFT' | 'reddit/r/TeamfightTactics' | 'official forum' | 'patch-notes comments' | 'upload';
+  source: FeedbackSource;
   author: string;
   rank?: 'Iron–Gold' | 'Plat–Emerald' | 'Diamond' | 'Master+' | 'unknown';
   mode?: 'Ranked' | 'Normal' | 'Double Up' | 'unknown';
   date: string;
   text: string;
   upvotes: number;
+  /** the post's address (collected posts) */
+  url?: string;
+  /** for a comment: the title of the thread it was written in */
+  thread?: string;
 }
 
 export const SAMPLE_FEEDBACK: FeedbackPost[] = [

@@ -17,6 +17,18 @@ export interface LlmRequest {
   maxTokens: number;
   /** structured input the prompt was built from (used by the mock; ignored by real models) */
   context: RoleContext | { role: 'checker' };
+  /** a free-text answer: no response_format (e.g. a web-search call that lists what it found) */
+  plain?: boolean;
+  /** more top-level request fields, e.g. OpenRouter's web-search plugin: { plugins: [{ id: 'web', … }] } */
+  extra?: Record<string, unknown>;
+}
+
+/** a web page a search returned, as OpenRouter reports it (message.annotations, type url_citation) */
+export interface WebAnnotation {
+  url: string;
+  title: string;
+  /** the text the search engine returned for the page (Exa: highlights, joined by "[...]"); '' when not reported */
+  content: string;
 }
 
 export interface LlmUsage {
@@ -35,6 +47,8 @@ export interface LlmResponse {
   truncated?: boolean;
   /** the model's reasoning text, when the provider returns it (kept in the record) */
   reasoning?: string | null;
+  /** web pages a search returned (OpenRouter web search) */
+  annotations?: WebAnnotation[];
 }
 
 export interface LlmClient {
@@ -192,17 +206,18 @@ export class OpenAiCompatibleClient implements LlmClient {
       ...(this.dropped.includes('temperature') ? {} : { temperature: req.temperature }),
       max_tokens: req.maxTokens + budget,
     };
-    if (structured === 'json_schema') body.response_format = { type: 'json_schema', json_schema: { name: req.schemaName, strict: true, schema: req.schema } };
-    else if (structured === 'json_object') body.response_format = { type: 'json_object' };
+    if (!req.plain && structured === 'json_schema') body.response_format = { type: 'json_schema', json_schema: { name: req.schemaName, strict: true, schema: req.schema } };
+    else if (!req.plain && structured === 'json_object') body.response_format = { type: 'json_object' };
     if (this.openrouter) {
       if (effort && !this.dropped.includes('reasoning')) body.reasoning = { effort };
       // only route to providers that support every parameter we send (structured output included)
       const provider: Record<string, unknown> = {};
-      if (structured !== 'none') provider.require_parameters = true;
+      if (structured !== 'none' && !req.plain) provider.require_parameters = true;
       if (this.opts.providerOrder?.length) Object.assign(provider, { order: this.opts.providerOrder, allow_fallbacks: true });
       if (Object.keys(provider).length) body.provider = provider;
       body.usage = { include: true };
     }
+    if (req.extra) Object.assign(body, req.extra);
     return body;
   }
 
@@ -253,7 +268,7 @@ export class OpenAiCompatibleClient implements LlmClient {
           throw new Error(lastError);
         }
         const data = JSON.parse(raw) as {
-          choices?: { finish_reason?: string | null; message?: { content?: string | null; refusal?: string | null; reasoning?: string | null } }[];
+          choices?: { finish_reason?: string | null; message?: { content?: string | null; refusal?: string | null; reasoning?: string | null; annotations?: unknown[] } }[];
           usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number; completion_tokens_details?: { reasoning_tokens?: number } };
           error?: { message?: string };
         };
@@ -269,10 +284,11 @@ export class OpenAiCompatibleClient implements LlmClient {
           cost: typeof data.usage?.cost === 'number' ? data.usage.cost : null,
           ...(reasoningTokens ? { reasoning: reasoningTokens } : {}),
         };
-        const extra = msg?.reasoning ? { reasoning: msg.reasoning } : {};
+        const annotations = readAnnotations(msg?.annotations);
+        const extra = { ...(msg?.reasoning ? { reasoning: msg.reasoning } : {}), ...(annotations.length ? { annotations } : {}) };
         // a cut-off answer (often: reasoning used the whole budget) is returned so the caller records what it cost
         if (choice?.finish_reason === 'length') return { text, usage, truncated: true, ...extra };
-        if (!text) {
+        if (!text && !annotations.length) {
           // an empty answer that was not cut off is usually a provider hiccup: try again
           lastError = 'empty response';
           continue;
@@ -289,4 +305,22 @@ export class OpenAiCompatibleClient implements LlmClient {
     }
     throw new Error(lastError);
   }
+}
+
+/** OpenRouter's url_citation annotations → pages (duplicates by address merged, their texts joined). */
+export function readAnnotations(raw: unknown): WebAnnotation[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Map<string, WebAnnotation>();
+  for (const a of raw) {
+    const o = (a ?? {}) as Record<string, unknown>;
+    const c = (o.url_citation ?? o) as Record<string, unknown>;
+    const url = typeof c.url === 'string' ? c.url : '';
+    if (!url) continue;
+    const title = typeof c.title === 'string' ? c.title : '';
+    const content = typeof c.content === 'string' ? c.content : '';
+    const prev = out.get(url);
+    if (!prev) out.set(url, { url, title, content });
+    else if (content && !prev.content.includes(content)) prev.content = prev.content ? `${prev.content} [...] ${content}` : content;
+  }
+  return [...out.values()];
 }

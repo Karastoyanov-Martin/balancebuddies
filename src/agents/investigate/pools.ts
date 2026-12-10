@@ -66,6 +66,8 @@ export interface PostItem {
   mentions: string[];
   /** code's keyword theme (a hint for the qualitative agent) */
   theme: string;
+  /** a comment's thread title (collected Reddit comments) */
+  thread?: string;
 }
 
 export interface InvestigationPools {
@@ -275,6 +277,7 @@ export function buildPools(input: InvestigationInput, data: GameData, limits: { 
     upvotes: p.upvotes,
     mentions: mentionsIn(p.text, catalog),
     theme: themeOf(p.text),
+    ...(p.thread ? { thread: p.thread } : {}),
   }));
   const maxStats = limits.stats ?? 200;
   const statItems: StatItem[] = stats.slice(0, maxStats).map((s, i) => ({ ...s, id: `S${i + 1}` }));

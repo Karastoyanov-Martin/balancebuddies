@@ -9,6 +9,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Community, IssueCandidate } from '../agents/analysis';
 import type { SetupCheck } from '../agents/setup/assistant';
 import type { InvestigationRun } from '../agents/investigate/run';
+import { defaultSettings, readSettings } from '../agents/collect/settings';
+import type { CollectionRun, CollectorId, CollectorPart, CollectSettings, CrawlReport, RefereePart, SourceItem } from '../agents/collect/types';
 import { DEFAULT_FORMAT, type NegotiationBrief, type NegotiationFormat, type Priority } from '../agents/brief';
 import { alignToBaseline, baselineData } from '../data';
 import type { FeedbackPost } from '../mock/feedback';
@@ -106,6 +108,27 @@ export type InvestigationView = Omit<InvestigationRun, 'quant' | 'qual' | 'synth
   why?: string;
 };
 
+/**
+ * Task 1's last evidence collection, for the page: the run record without its prompts and answers (the dev server
+ * saves those under runs/collect/), plus where it ran. It fills while the run goes on (state 'running'): the
+ * crawler's items as it finds them, and each pair's cross-check after every part the collectors read.
+ */
+export type CollectionView = Omit<CollectionRun, 'agents' | 'crawl' | 'referee'> & {
+  agents: Partial<Record<CollectorId, Omit<CollectorPart, 'calls' | 'web'> & { web: number }>>;
+  crawl: (Omit<CrawlReport, 'items'> & { items: number }) | null;
+  /** the crawler's items in the order it found them (text trimmed), for the Crawler tab and adding by hand */
+  crawlItems: SourceItem[];
+  referee: Omit<RefereePart, 'calls'> | null;
+  /** the dev server or this browser */
+  where: 'server' | 'browser';
+  /** live agents, the rule-based test collectors, or the crawler alone */
+  origin: 'agents' | 'test' | 'crawler';
+  /** where the dev server saved the full record */
+  file: string | null;
+  /** still running (what was found so far), or stopped / failed before the end (what was found until then) */
+  state?: 'running' | 'stopped' | 'failed';
+};
+
 export interface Proposal {
   id: string;
   title: string;
@@ -117,6 +140,14 @@ export interface Proposal {
 interface State {
   step: StepId;
   sources: Source[];
+  /** Task 1 step 1: the designer's collection settings, the last collection and the items the designer removed */
+  collectSettings: CollectSettings;
+  collection: CollectionView | null;
+  collectRemoved: string[];
+  /** what the designer added by hand: not-confirmed ids, and crawl:<key> for the crawler's items */
+  collectAdded: string[];
+  /** where the two collectors' values differ: whose value the designer adds */
+  collectChoice: Record<string, CollectorId>;
   t1Stage: 'collect' | 'analyze' | 'review';
   analysisRun: number; // increments each time agents run
   investigation: InvestigationView | null;
@@ -161,6 +192,11 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 const initial = (): State => ({
   step: 'home',
   sources: [],
+  collectSettings: defaultSettings(),
+  collection: null,
+  collectRemoved: [],
+  collectAdded: [],
+  collectChoice: {},
   t1Stage: 'collect',
   analysisRun: 0,
   investigation: null,
@@ -201,6 +237,12 @@ export function migrateProject(persisted: unknown, _from?: number): State {
   void _from;
   const st = (persisted ?? {}) as State;
   if (st.working) st.working = alignToBaseline(st.working);
+  if (st.collectSettings) st.collectSettings = readSettings(st.collectSettings);
+  if (st.collection) {
+    // older builds kept no crawler items, no Referee and no MetaTFT; a run the page was closed during ended there
+    const c = st.collection as Partial<CollectionView> & CollectionView;
+    st.collection = { ...c, crawlItems: c.crawlItems ?? [], referee: c.referee ?? null, metatft: c.metatft ?? null, notConfirmed: c.notConfirmed ?? [], ...(c.state === 'running' ? { state: 'stopped' as const } : {}) };
+  }
   return st;
 }
 
@@ -228,7 +270,20 @@ export const useProject = create<State & Actions>()(
           const k = '__bb_probe__';
           localStorage.setItem(k, '1');
           localStorage.removeItem(k);
-          return localStorage;
+          // a full storage must not break the page: the state stays in memory, the last save stays on disk
+          let warned = false;
+          return {
+            getItem: (k: string) => localStorage.getItem(k),
+            removeItem: (k: string) => localStorage.removeItem(k),
+            setItem: (k: string, v: string) => {
+              try {
+                localStorage.setItem(k, v);
+              } catch (e) {
+                if (!warned) console.warn('BalanceBuddies: the browser storage is full; recent changes are kept only until the page closes.', e);
+                warned = true;
+              }
+            },
+          };
         } catch {
           // private mode / blocked storage: fall back to memory only
           const mem = new Map<string, string>();
